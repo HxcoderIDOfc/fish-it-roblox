@@ -466,76 +466,138 @@ function AutomationModule.RunQuest(Keyword)
     if QuestRemote then InvokeRemote(QuestRemote, Keyword) end
 end
 
--- ===================== UI MODULE & HELPERS =====================
+-- ===================== UI MODULE & HELPERS (LYNX-STYLE DARK UI) =====================
+local TweenService = game:GetService("TweenService")
 local UIModule = {}
 UIModule.UIVisible = true
 UIModule.CurrentMode = "full"
 UIModule.CurrentTab = "Main"
 
 local Theme = {
-    Primary = Color3.fromRGB(26, 188, 156),
-    Secondary = Color3.fromRGB(52, 73, 94),
-    Background = Color3.fromRGB(44, 62, 80),
-    TextColor = Color3.fromRGB(236, 240, 241),
-    Danger = Color3.fromRGB(231, 76, 60),
-    Success = Color3.fromRGB(39, 174, 96),
+    Accent = Color3.fromRGB(255, 123, 28),      -- Lynx warm orange
+    AccentDim = Color3.fromRGB(190, 88, 18),
+    Background = Color3.fromRGB(18, 18, 22),    -- Deep obsidian
+    Sidebar = Color3.fromRGB(23, 23, 29),       -- Sidebar dark
+    Card = Color3.fromRGB(30, 30, 38),          -- Row card
+    CardHover = Color3.fromRGB(38, 38, 48),
+    Border = Color3.fromRGB(48, 48, 60),
+    TextPrimary = Color3.fromRGB(242, 242, 247),
+    TextMuted = Color3.fromRGB(145, 145, 160),
+    ToggleOff = Color3.fromRGB(58, 58, 70),
+    Danger = Color3.fromRGB(220, 68, 68),
 }
 
-local function CreateHeaderButton(Parent, Text, Position, Color)
-    local Button = Instance.new("TextButton")
-    Button.Text = Text
-    Button.BackgroundColor3 = Color
-    Button.TextColor3 = Theme.TextColor
-    Button.TextSize = Text == "✕" and 14 or 18
-    Button.Font = Enum.Font.GothamBold
-    Button.Size = UDim2.new(0.33, -2, 1, 0)
-    Button.Position = UDim2.new(Position, 0, 0, 0)
-    Button.BorderSizePixel = 0
-    Button.Parent = Parent
-    return Button
+local function AddStroke(Parent, Color, Thickness)
+    local Stroke = Instance.new("UIStroke")
+    Stroke.Color = Color or Theme.Border
+    Stroke.Thickness = Thickness or 1
+    Stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    Stroke.Parent = Parent
+    return Stroke
 end
 
-local function CreateToggleButton(Parent, Label, Callback)
-    local Btn = Instance.new("TextButton")
-    Btn.Text = Label .. ": OFF"
-    Btn.BackgroundColor3 = Color3.fromRGB(192, 57, 43)
-    Btn.TextColor3 = Theme.TextColor
-    Btn.TextSize = 12
-    Btn.Font = Enum.Font.GothamBold
-    Btn.Size = UDim2.new(1, 0, 0, 35)
-    Btn.BorderSizePixel = 0
-    Btn.Parent = Parent
-
+local function AddCorner(Parent, Radius)
     local Corner = Instance.new("UICorner")
-    Corner.CornerRadius = UDim.new(0, 6)
-    Corner.Parent = Btn
+    Corner.CornerRadius = UDim.new(0, Radius or 8)
+    Corner.Parent = Parent
+    return Corner
+end
+
+local function CreateSectionLabel(Parent, Text)
+    local Label = Instance.new("TextLabel")
+    Label.Text = string.upper(Text)
+    Label.BackgroundTransparency = 1
+    Label.TextColor3 = Theme.Accent
+    Label.TextSize = 11
+    Label.Font = Enum.Font.GothamBold
+    Label.Size = UDim2.new(1, 0, 0, 22)
+    Label.TextXAlignment = Enum.TextXAlignment.Left
+    Label.Parent = Parent
+    return Label
+end
+
+local function CreateToggleButton(Parent, Label, Callback, Subtitle)
+    local Card = Instance.new("Frame")
+    Card.BackgroundColor3 = Theme.Card
+    Card.BorderSizePixel = 0
+    Card.Size = UDim2.new(1, 0, 0, Subtitle and 46 or 38)
+    Card.Parent = Parent
+    AddCorner(Card, 8)
+    AddStroke(Card, Theme.Border, 1)
+
+    local TitleLabel = Instance.new("TextLabel")
+    TitleLabel.Text = Label
+    TitleLabel.BackgroundTransparency = 1
+    TitleLabel.TextColor3 = Theme.TextPrimary
+    TitleLabel.TextSize = 12
+    TitleLabel.Font = Enum.Font.GothamMedium
+    TitleLabel.Size = UDim2.new(1, -64, 0, 18)
+    TitleLabel.Position = UDim2.new(0, 12, 0, Subtitle and 6 or 10)
+    TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    TitleLabel.Parent = Card
+
+    if Subtitle then
+        local SubLabel = Instance.new("TextLabel")
+        SubLabel.Text = Subtitle
+        SubLabel.BackgroundTransparency = 1
+        SubLabel.TextColor3 = Theme.TextMuted
+        SubLabel.TextSize = 10
+        SubLabel.Font = Enum.Font.Gotham
+        SubLabel.Size = UDim2.new(1, -64, 0, 14)
+        SubLabel.Position = UDim2.new(0, 12, 0, 25)
+        SubLabel.TextXAlignment = Enum.TextXAlignment.Left
+        SubLabel.Parent = Card
+    end
+
+    -- Pill switch
+    local Switch = Instance.new("TextButton")
+    Switch.Text = ""
+    Switch.AutoButtonColor = false
+    Switch.BackgroundColor3 = Theme.ToggleOff
+    Switch.BorderSizePixel = 0
+    Switch.Size = UDim2.new(0, 40, 0, 20)
+    Switch.Position = UDim2.new(1, -50, 0.5, -10)
+    Switch.Parent = Card
+    AddCorner(Switch, 10)
+
+    local Knob = Instance.new("Frame")
+    Knob.BackgroundColor3 = Theme.TextPrimary
+    Knob.BorderSizePixel = 0
+    Knob.Size = UDim2.new(0, 14, 0, 14)
+    Knob.Position = UDim2.new(0, 3, 0.5, -7)
+    Knob.Parent = Switch
+    AddCorner(Knob, 7)
 
     local State = false
-    Btn.MouseButton1Click:Connect(function()
+    Switch.MouseButton1Click:Connect(function()
         State = not State
-        Btn.Text = State and (Label .. ": ON") or (Label .. ": OFF")
-        Btn.BackgroundColor3 = State and Theme.Success or Color3.fromRGB(192, 57, 43)
+        local TargetBg = State and Theme.Accent or Theme.ToggleOff
+        local TargetPos = State and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
+        pcall(function()
+            TweenService:Create(Switch, TweenInfo.new(0.15, Enum.EasingStyle.Quad), { BackgroundColor3 = TargetBg }):Play()
+            TweenService:Create(Knob, TweenInfo.new(0.15, Enum.EasingStyle.Quad), { Position = TargetPos }):Play()
+        end)
         if Callback then
             pcall(Callback, State)
         end
     end)
-    return Btn
+    return Card
 end
 
-local function CreateActionButton(Parent, Label, Callback)
+local function CreateActionButton(Parent, Label, Callback, IsAccent)
     local Btn = Instance.new("TextButton")
     Btn.Text = Label
-    Btn.BackgroundColor3 = Theme.Primary
-    Btn.TextColor3 = Theme.TextColor
+    Btn.BackgroundColor3 = IsAccent and Theme.Accent or Theme.Card
+    Btn.TextColor3 = Theme.TextPrimary
     Btn.TextSize = 12
     Btn.Font = Enum.Font.GothamBold
-    Btn.Size = UDim2.new(1, 0, 0, 35)
+    Btn.Size = UDim2.new(1, 0, 0, 34)
     Btn.BorderSizePixel = 0
     Btn.Parent = Parent
-
-    local Corner = Instance.new("UICorner")
-    Corner.CornerRadius = UDim.new(0, 6)
-    Corner.Parent = Btn
+    AddCorner(Btn, 8)
+    if not IsAccent then
+        AddStroke(Btn, Theme.Border, 1)
+    end
 
     Btn.MouseButton1Click:Connect(function()
         if Callback then
@@ -545,39 +607,27 @@ local function CreateActionButton(Parent, Label, Callback)
     return Btn
 end
 
-local function CreateSectionLabel(Parent, Text)
-    local Label = Instance.new("TextLabel")
-    Label.Text = Text
-    Label.BackgroundColor3 = Theme.Secondary
-    Label.TextColor3 = Theme.Primary
-    Label.TextSize = 14
-    Label.Font = Enum.Font.GothamBold
-    Label.Size = UDim2.new(1, 0, 0, 30)
-    Label.BorderSizePixel = 0
-    Label.Parent = Parent
-
-    local Corner = Instance.new("UICorner")
-    Corner.CornerRadius = UDim.new(0, 6)
-    Corner.Parent = Label
-    return Label
-end
-
 local function CreateTextBox(Parent, Placeholder, OnLost)
     local Box = Instance.new("TextBox")
-    Box.BackgroundColor3 = Theme.Secondary
-    Box.TextColor3 = Theme.TextColor
+    Box.BackgroundColor3 = Theme.Card
+    Box.TextColor3 = Theme.TextPrimary
+    Box.PlaceholderColor3 = Theme.TextMuted
     Box.PlaceholderText = Placeholder
     Box.Text = ""
     Box.ClearTextOnFocus = false
-    Box.TextSize = 12
+    Box.TextSize = 11
     Box.Font = Enum.Font.Gotham
+    Box.TextXAlignment = Enum.TextXAlignment.Left
     Box.Size = UDim2.new(1, 0, 0, 34)
     Box.BorderSizePixel = 0
     Box.Parent = Parent
+    AddCorner(Box, 8)
+    AddStroke(Box, Theme.Border, 1)
 
-    local Corner = Instance.new("UICorner")
-    Corner.CornerRadius = UDim.new(0, 6)
-    Corner.Parent = Box
+    local Pad = Instance.new("UIPadding")
+    Pad.PaddingLeft = UDim.new(0, 10)
+    Pad.PaddingRight = UDim.new(0, 10)
+    Pad.Parent = Box
 
     Box.FocusLost:Connect(function()
         if OnLost then
@@ -599,7 +649,7 @@ local function CreateTabFrame(Parent, Name, Visible)
     local Layout = Instance.new("UIListLayout")
     Layout.FillDirection = Enum.FillDirection.Vertical
     Layout.SortOrder = Enum.SortOrder.LayoutOrder
-    Layout.Padding = UDim.new(0, 8)
+    Layout.Padding = UDim.new(0, 7)
     Layout.Parent = Tab
     return Tab
 end
@@ -608,64 +658,65 @@ local function ToggleMode(Mode)
     UIModule.CurrentMode = Mode
     local GUI = UIModule.GUI
     if not GUI then return end
-    if Mode == "close" then
-        GUI.ScreenGui.Enabled = false
+    if Mode == "close" or Mode == "minimize" then
+        GUI.MainFrame.Visible = false
+        GUI.FloatingBtn.Visible = true
         UIModule.UIVisible = false
-    elseif Mode == "minimize" then
-        GUI.MainFrame.Size = UDim2.new(0, 500, 0, 80)
-        GUI.ContentFrame.Visible = false
-        GUI.TabContainer.Visible = false
     elseif Mode == "full" then
-        GUI.MainFrame.Size = UDim2.new(0, 500, 0, 600)
-        GUI.ContentFrame.Visible = true
-        GUI.TabContainer.Visible = true
+        GUI.MainFrame.Visible = true
+        GUI.FloatingBtn.Visible = false
         GUI.ScreenGui.Enabled = true
         UIModule.UIVisible = true
     end
 end
 
-local function SwitchTab(TabName, TabContainer)
-    local ContentFrame = TabContainer.Parent:FindFirstChild("ContentFrame")
-    if not ContentFrame then return end
-
+local function SwitchTab(TabName, Sidebar, ContentFrame)
+    UIModule.CurrentTab = TabName
     for _, Tab in ipairs(ContentFrame:GetChildren()) do
         if Tab:IsA("Frame") then
             Tab.Visible = (Tab.Name == TabName .. "Tab")
         end
     end
-    for _, Btn in ipairs(TabContainer:GetChildren()) do
-        if Btn:IsA("TextButton") then
-            Btn.BackgroundColor3 = (Btn.Name == TabName .. "Tab") and Theme.Primary or Theme.Secondary
+    for _, Item in ipairs(Sidebar:GetChildren()) do
+        if Item:IsA("TextButton") then
+            local Active = (Item.Name == TabName .. "Btn")
+            Item.BackgroundColor3 = Active and Theme.Card or Theme.Sidebar
+            Item.TextColor3 = Active and Theme.TextPrimary or Theme.TextMuted
+            local Bar = Item:FindFirstChild("ActiveBar")
+            if Bar then
+                Bar.Visible = Active
+            end
         end
     end
+    ContentFrame.CanvasPosition = Vector2.new(0, 0)
 end
 
 -- ===================== TAB CONTENT BUILDERS =====================
 local function CreateMainTabContent(Parent)
     local Tab = CreateTabFrame(Parent, "MainTab", true)
 
-    CreateSectionLabel(Tab, "🎮 Local Player")
-    CreateToggleButton(Tab, "WalkSpeed (35)", function(State)
+    CreateSectionLabel(Tab, "Local Player")
+    CreateToggleButton(Tab, "WalkSpeed Boost", function(State)
         ConfigModule.Set("default", "PlayerSettings.WalkSpeedEnabled", State)
         ConfigModule.Set("default", "PlayerSettings.WalkSpeed", State and 35 or 16)
         if Humanoid then Humanoid.WalkSpeed = State and 35 or 16 end
-    end)
+    end, "Set speed to 35")
 
-    CreateToggleButton(Tab, "JumpPower (100)", function(State)
+    CreateToggleButton(Tab, "JumpPower Boost", function(State)
         ConfigModule.Set("default", "PlayerSettings.JumpPowerEnabled", State)
         ConfigModule.Set("default", "PlayerSettings.JumpPower", State and 100 or 50)
         if Humanoid then
             Humanoid.UseJumpPower = true
             Humanoid.JumpPower = State and 100 or 50
         end
-    end)
+    end, "Set jump power to 100")
 
     CreateToggleButton(Tab, "Freeze Position", function(State)
         ConfigModule.Set("default", "PlayerSettings.FreezePosition", State)
         if RootPart then RootPart.Anchored = State end
     end)
 
-    CreateSectionLabel(Tab, "📍 Location & Recovery")
+    CreateSectionLabel(Tab, "Location & Recovery")
     CreateActionButton(Tab, "💾 Save Current Position", function()
         if RootPart then
             ConfigModule.SaveLocation("CustomSpot", RootPart.Position)
@@ -673,7 +724,7 @@ local function CreateMainTabContent(Parent)
         end
     end)
 
-    CreateActionButton(Tab, "📤 Teleport to Saved Position", function()
+    CreateActionButton(Tab, "📤 Teleport to Saved Spot", function()
         local Pos = ConfigModule.LoadLocation("CustomSpot")
         if Pos and RootPart then
             RootPart.CFrame = CFrame.new(Pos + Vector3.new(0, 3, 0))
@@ -690,7 +741,7 @@ local function CreateMainTabContent(Parent)
         end
     end)
 
-    CreateSectionLabel(Tab, "🤖 Quick Automation")
+    CreateSectionLabel(Tab, "Quick Automation")
     CreateToggleButton(Tab, "Auto Fishing", function(State)
         AutomationModule.FishingActive = State
     end)
@@ -704,7 +755,7 @@ end
 
 local function CreateAutomationTabContent(Parent)
     local Tab = CreateTabFrame(Parent, "AutomationTab", false)
-    CreateSectionLabel(Tab, "🎣 Fishing Modes")
+    CreateSectionLabel(Tab, "Fishing Modes")
 
     for _, Mode in ipairs({ "Instant", "Legit", "Blatant" }) do
         CreateToggleButton(Tab, Mode .. " Mode", function(State)
@@ -719,12 +770,12 @@ local function CreateAutomationTabContent(Parent)
 
     CreateToggleButton(Tab, "1 Second 5 Fish", function(State)
         AutomationModule.FishingConfig.OneSecondFiveFish = State
-    end)
+    end, "Fast cast & reel interval")
 end
 
 local function CreateQuestTabContent(Parent)
     local Tab = CreateTabFrame(Parent, "QuestTab", false)
-    CreateSectionLabel(Tab, "📋 Quest Auto")
+    CreateSectionLabel(Tab, "Quest Automation")
 
     local QuestMap = {
         { Label = "Lever Task", Key = "Lever" },
@@ -741,7 +792,7 @@ end
 
 local function CreateShopTabContent(Parent)
     local Tab = CreateTabFrame(Parent, "ShopTab", false)
-    CreateSectionLabel(Tab, "🛒 Shop Auto")
+    CreateSectionLabel(Tab, "Shop & Sell")
 
     CreateToggleButton(Tab, "Auto Buy Rod", function(State)
         AutomationModule.ShopToggles.BuyRod = State
@@ -762,7 +813,7 @@ local function CreateShopTabContent(Parent)
 
     CreateToggleButton(Tab, "Auto Sell Fish", function(State)
         AutomationModule.AutoSellActive = State
-    end)
+    end, "Auto sell non-favorited fish")
 
     CreateToggleButton(Tab, "Auto Weather", function(State)
         AutomationModule.AutoWeatherActive = State
@@ -771,7 +822,7 @@ end
 
 local function CreatePremiumTabContent(Parent)
     local Tab = CreateTabFrame(Parent, "PremiumTab", false)
-    CreateSectionLabel(Tab, "⭐ Premium Features")
+    CreateSectionLabel(Tab, "Premium & Target")
 
     CreateTextBox(Tab, "Target Rod (e.g., Kings Rod)", function(Text)
         ConfigModule.Set("default", "ShopSettings.TargetRod", Text)
@@ -780,23 +831,23 @@ local function CreatePremiumTabContent(Parent)
     CreateToggleButton(Tab, "MFS Mode", function(State)
         AutomationModule.MFSMode = State
         AutomationModule.FishingActive = State
-    end)
+    end, "Multi-Fish Sync aggressive mode")
 end
 
 local function CreateSettingsTabContent(Parent)
     local Tab = CreateTabFrame(Parent, "SettingsTab", false)
-    CreateSectionLabel(Tab, "🔔 Discord Webhook")
+    CreateSectionLabel(Tab, "Discord Webhook")
 
     CreateTextBox(Tab, "https://discord.com/api/webhooks/...", function(Text)
         WebhookModule.SetWebhookURL(Text)
     end)
 
     CreateActionButton(Tab, "📨 Test Webhook", function()
-        local Ok = WebhookModule.Send("✅ Fish It Test", "Webhook is working!", 3066993)
+        local Ok = WebhookModule.Send("✅ Fish It Test", "Webhook is working!", 16743196)
         ShowNotification(Ok and "✅ Sent" or "⚠️ Failed", Ok and "Test webhook sent!" or "Invalid URL or executor unsupported", 3)
-    end)
+    end, true)
 
-    CreateSectionLabel(Tab, "⚙️ Performance & Config")
+    CreateSectionLabel(Tab, "Performance & Config")
 
     CreateToggleButton(Tab, "Notifications", function(State)
         ConfigModule.Set("default", "PerformanceSettings.NotificationsEnabled", State)
@@ -833,9 +884,36 @@ local function CreateSettingsTabContent(Parent)
 end
 
 -- ===================== UI CREATION =====================
+local function MakeDraggable(DragHandle, TargetFrame)
+    local Dragging = false
+    local DragStart, StartPos
+    DragHandle.InputBegan:Connect(function(Input)
+        if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+            Dragging = true
+            DragStart = Input.Position
+            StartPos = TargetFrame.Position
+            Input.Changed:Connect(function()
+                if Input.UserInputState == Enum.UserInputState.End then
+                    Dragging = false
+                end
+            end)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(Input)
+        if Dragging and (Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch) then
+            local Delta = Input.Position - DragStart
+            TargetFrame.Position = UDim2.new(StartPos.X.Scale, StartPos.X.Offset + Delta.X, StartPos.Y.Scale, StartPos.Y.Offset + Delta.Y)
+        end
+    end)
+end
+
 local function CreateUI()
     local UserGui = LocalPlayer:WaitForChild("PlayerGui", 5)
     if not UserGui then return nil end
+
+    -- Remove previous instance if re-executed
+    local Existing = UserGui:FindFirstChild("FishItGui")
+    if Existing then Existing:Destroy() end
 
     local ScreenGui = Instance.new("ScreenGui")
     ScreenGui.Name = "FishItGui"
@@ -843,94 +921,130 @@ local function CreateUI()
     ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     ScreenGui.Parent = UserGui
 
+    -- Responsive size for both Desktop & Mobile/Cloud Phone
+    local Camera = Workspace.CurrentCamera
+    local Viewport = Camera and Camera.ViewportSize or Vector2.new(800, 600)
+    local Width = math.clamp(math.floor(Viewport.X * 0.72), 380, 540)
+    local Height = math.clamp(math.floor(Viewport.Y * 0.78), 260, 360)
+
     local MainFrame = Instance.new("Frame")
     MainFrame.Name = "MainFrame"
     MainFrame.BackgroundColor3 = Theme.Background
     MainFrame.BorderSizePixel = 0
-    MainFrame.Size = UDim2.new(0, 500, 0, 600)
-    MainFrame.Position = UDim2.new(0.5, -250, 0.5, -300)
+    MainFrame.Size = UDim2.new(0, Width, 0, Height)
+    MainFrame.Position = UDim2.new(0.5, -math.floor(Width / 2), 0.5, -math.floor(Height / 2))
+    MainFrame.ClipsDescendants = true
     MainFrame.Parent = ScreenGui
+    AddCorner(MainFrame, 10)
+    AddStroke(MainFrame, Theme.Border, 1.2)
 
-    local UICorner = Instance.new("UICorner")
-    UICorner.CornerRadius = UDim.new(0, 8)
-    UICorner.Parent = MainFrame
-
+    -- Header Bar
     local Header = Instance.new("Frame")
-    Header.BackgroundColor3 = Theme.Primary
+    Header.Name = "Header"
+    Header.BackgroundColor3 = Theme.Sidebar
     Header.BorderSizePixel = 0
-    Header.Size = UDim2.new(1, 0, 0, 40)
+    Header.Size = UDim2.new(1, 0, 0, 36)
     Header.Parent = MainFrame
 
-    local HeaderCorner = Instance.new("UICorner")
-    HeaderCorner.CornerRadius = UDim.new(0, 8)
-    HeaderCorner.Parent = Header
+    local HeaderLine = Instance.new("Frame")
+    HeaderLine.BackgroundColor3 = Theme.Border
+    HeaderLine.BorderSizePixel = 0
+    HeaderLine.Size = UDim2.new(1, 0, 0, 1)
+    HeaderLine.Position = UDim2.new(0, 0, 1, -1)
+    HeaderLine.Parent = Header
 
     local Title = Instance.new("TextLabel")
-    Title.Text = "🐟 FISH IT v" .. GameVersion
+    Title.Text = "🐟  FISH IT"
     Title.BackgroundTransparency = 1
-    Title.TextColor3 = Theme.TextColor
-    Title.TextSize = 14
+    Title.TextColor3 = Theme.TextPrimary
+    Title.TextSize = 13
     Title.Font = Enum.Font.GothamBold
-    Title.Size = UDim2.new(0.7, 0, 1, 0)
-    Title.Position = UDim2.new(0.02, 0, 0, 0)
+    Title.Size = UDim2.new(0, 110, 1, 0)
+    Title.Position = UDim2.new(0, 12, 0, 0)
     Title.TextXAlignment = Enum.TextXAlignment.Left
     Title.Parent = Header
 
-    local ModeContainer = Instance.new("Frame")
-    ModeContainer.BackgroundTransparency = 1
-    ModeContainer.Size = UDim2.new(0.25, 0, 1, 0)
-    ModeContainer.Position = UDim2.new(0.75, 0, 0, 0)
-    ModeContainer.Parent = Header
+    local VersionBadge = Instance.new("TextLabel")
+    VersionBadge.Text = "v" .. GameVersion
+    VersionBadge.BackgroundColor3 = Theme.Card
+    VersionBadge.TextColor3 = Theme.Accent
+    VersionBadge.TextSize = 10
+    VersionBadge.Font = Enum.Font.GothamBold
+    VersionBadge.Size = UDim2.new(0, 44, 0, 18)
+    VersionBadge.Position = UDim2.new(0, 96, 0.5, -9)
+    VersionBadge.BorderSizePixel = 0
+    VersionBadge.Parent = Header
+    AddCorner(VersionBadge, 5)
 
-    local MinButton = CreateHeaderButton(ModeContainer, "−", 0, Color3.fromRGB(149, 165, 166))
-    local FullButton = CreateHeaderButton(ModeContainer, "⬜", 0.33, Theme.Success)
-    local CloseButton = CreateHeaderButton(ModeContainer, "✕", 0.66, Theme.Danger)
+    local MinBtn = Instance.new("TextButton")
+    MinBtn.Text = "—"
+    MinBtn.BackgroundColor3 = Theme.Card
+    MinBtn.TextColor3 = Theme.TextPrimary
+    MinBtn.TextSize = 12
+    MinBtn.Font = Enum.Font.GothamBold
+    MinBtn.Size = UDim2.new(0, 26, 0, 24)
+    MinBtn.Position = UDim2.new(1, -62, 0.5, -12)
+    MinBtn.BorderSizePixel = 0
+    MinBtn.Parent = Header
+    AddCorner(MinBtn, 6)
 
-    MinButton.MouseButton1Click:Connect(function() ToggleMode("minimize") end)
-    FullButton.MouseButton1Click:Connect(function() ToggleMode("full") end)
-    CloseButton.MouseButton1Click:Connect(function() ToggleMode("close") end)
+    local CloseBtn = Instance.new("TextButton")
+    CloseBtn.Text = "✕"
+    CloseBtn.BackgroundColor3 = Theme.Danger
+    CloseBtn.TextColor3 = Theme.TextPrimary
+    CloseBtn.TextSize = 12
+    CloseBtn.Font = Enum.Font.GothamBold
+    CloseBtn.Size = UDim2.new(0, 26, 0, 24)
+    CloseBtn.Position = UDim2.new(1, -32, 0.5, -12)
+    CloseBtn.BorderSizePixel = 0
+    CloseBtn.Parent = Header
+    AddCorner(CloseBtn, 6)
 
-    local TabContainer = Instance.new("Frame")
-    TabContainer.Name = "TabContainer"
-    TabContainer.BackgroundColor3 = Theme.Secondary
-    TabContainer.BorderSizePixel = 0
-    TabContainer.Size = UDim2.new(1, 0, 0, 35)
-    TabContainer.Position = UDim2.new(0, 0, 0, 40)
-    TabContainer.Parent = MainFrame
+    MinBtn.MouseButton1Click:Connect(function() ToggleMode("minimize") end)
+    CloseBtn.MouseButton1Click:Connect(function() ToggleMode("close") end)
+    MakeDraggable(Header, MainFrame)
 
-    local TabList = Instance.new("UIListLayout")
-    TabList.FillDirection = Enum.FillDirection.Horizontal
-    TabList.SortOrder = Enum.SortOrder.LayoutOrder
-    TabList.Padding = UDim.new(0, 2)
-    TabList.Parent = TabContainer
+    -- Left Sidebar
+    local SidebarWidth = 124
+    local Sidebar = Instance.new("ScrollingFrame")
+    Sidebar.Name = "Sidebar"
+    Sidebar.BackgroundColor3 = Theme.Sidebar
+    Sidebar.BorderSizePixel = 0
+    Sidebar.Size = UDim2.new(0, SidebarWidth, 1, -36)
+    Sidebar.Position = UDim2.new(0, 0, 0, 36)
+    Sidebar.ScrollBarThickness = 0
+    Sidebar.CanvasSize = UDim2.new(0, 0, 0, 0)
+    Sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    Sidebar.Parent = MainFrame
 
-    local Tabs = { "Main", "Automation", "Quest", "Shop", "Premium", "Settings" }
-    for i, TabName in ipairs(Tabs) do
-        local TabButton = Instance.new("TextButton")
-        TabButton.Name = TabName .. "Tab"
-        TabButton.Text = TabName
-        TabButton.BackgroundColor3 = i == 1 and Theme.Primary or Theme.Secondary
-        TabButton.TextColor3 = Theme.TextColor
-        TabButton.TextSize = 12
-        TabButton.Font = Enum.Font.Gotham
-        TabButton.Size = UDim2.new(1 / #Tabs, -2, 1, 0)
-        TabButton.BorderSizePixel = 0
-        TabButton.LayoutOrder = i
-        TabButton.Parent = TabContainer
+    local SidebarLine = Instance.new("Frame")
+    SidebarLine.BackgroundColor3 = Theme.Border
+    SidebarLine.BorderSizePixel = 0
+    SidebarLine.Size = UDim2.new(0, 1, 1, -36)
+    SidebarLine.Position = UDim2.new(0, SidebarWidth, 0, 36)
+    SidebarLine.Parent = MainFrame
 
-        TabButton.MouseButton1Click:Connect(function()
-            SwitchTab(TabName, TabContainer)
-        end)
-    end
+    local SideLayout = Instance.new("UIListLayout")
+    SideLayout.FillDirection = Enum.FillDirection.Vertical
+    SideLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    SideLayout.Padding = UDim.new(0, 4)
+    SideLayout.Parent = Sidebar
 
+    local SidePad = Instance.new("UIPadding")
+    SidePad.PaddingTop = UDim.new(0, 8)
+    SidePad.PaddingLeft = UDim.new(0, 6)
+    SidePad.PaddingRight = UDim.new(0, 6)
+    SidePad.Parent = Sidebar
+
+    -- Right Content Area
     local ContentFrame = Instance.new("ScrollingFrame")
     ContentFrame.Name = "ContentFrame"
     ContentFrame.BackgroundColor3 = Theme.Background
     ContentFrame.BorderSizePixel = 0
-    ContentFrame.Size = UDim2.new(1, 0, 1, -75)
-    ContentFrame.Position = UDim2.new(0, 0, 0, 75)
-    ContentFrame.ScrollBarThickness = 8
-    ContentFrame.ScrollBarImageColor3 = Theme.Primary
+    ContentFrame.Size = UDim2.new(1, -(SidebarWidth + 1), 1, -36)
+    ContentFrame.Position = UDim2.new(0, SidebarWidth + 1, 0, 36)
+    ContentFrame.ScrollBarThickness = 4
+    ContentFrame.ScrollBarImageColor3 = Theme.Accent
     ContentFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
     ContentFrame.Parent = MainFrame
 
@@ -951,6 +1065,46 @@ local function CreateUI()
         ContentFrame.CanvasSize = UDim2.new(0, 0, 0, ContentLayout.AbsoluteContentSize.Y + 20)
     end)
 
+    local Tabs = {
+        { Name = "Main", Icon = "🏠" },
+        { Name = "Automation", Icon = "🤖" },
+        { Name = "Quest", Icon = "📋" },
+        { Name = "Shop", Icon = "🛒" },
+        { Name = "Premium", Icon = "⭐" },
+        { Name = "Settings", Icon = "⚙️" },
+    }
+    for i, TabInfo in ipairs(Tabs) do
+        local IsFirst = (i == 1)
+        local TabBtn = Instance.new("TextButton")
+        TabBtn.Name = TabInfo.Name .. "Btn"
+        TabBtn.Text = "  " .. TabInfo.Icon .. "  " .. TabInfo.Name
+        TabBtn.BackgroundColor3 = IsFirst and Theme.Card or Theme.Sidebar
+        TabBtn.TextColor3 = IsFirst and Theme.TextPrimary or Theme.TextMuted
+        TabBtn.TextSize = 11
+        TabBtn.Font = Enum.Font.GothamBold
+        TabBtn.TextXAlignment = Enum.TextXAlignment.Left
+        TabBtn.Size = UDim2.new(1, 0, 0, 32)
+        TabBtn.BorderSizePixel = 0
+        TabBtn.LayoutOrder = i
+        TabBtn.AutoButtonColor = false
+        TabBtn.Parent = Sidebar
+        AddCorner(TabBtn, 6)
+
+        local ActiveBar = Instance.new("Frame")
+        ActiveBar.Name = "ActiveBar"
+        ActiveBar.BackgroundColor3 = Theme.Accent
+        ActiveBar.BorderSizePixel = 0
+        ActiveBar.Size = UDim2.new(0, 3, 0.6, 0)
+        ActiveBar.Position = UDim2.new(0, 0, 0.2, 0)
+        ActiveBar.Visible = IsFirst
+        ActiveBar.Parent = TabBtn
+        AddCorner(ActiveBar, 2)
+
+        TabBtn.MouseButton1Click:Connect(function()
+            SwitchTab(TabInfo.Name, Sidebar, ContentFrame)
+        end)
+    end
+
     CreateMainTabContent(ContentFrame)
     CreateAutomationTabContent(ContentFrame)
     CreateQuestTabContent(ContentFrame)
@@ -958,11 +1112,32 @@ local function CreateUI()
     CreatePremiumTabContent(ContentFrame)
     CreateSettingsTabContent(ContentFrame)
 
+    -- Floating reopen pill for mobile/minimized state
+    local FloatingBtn = Instance.new("TextButton")
+    FloatingBtn.Name = "FloatingReopen"
+    FloatingBtn.Text = "🐟 Fish It"
+    FloatingBtn.BackgroundColor3 = Theme.Sidebar
+    FloatingBtn.TextColor3 = Theme.Accent
+    FloatingBtn.TextSize = 12
+    FloatingBtn.Font = Enum.Font.GothamBold
+    FloatingBtn.Size = UDim2.new(0, 92, 0, 32)
+    FloatingBtn.Position = UDim2.new(0, 14, 0.5, -16)
+    FloatingBtn.Visible = false
+    FloatingBtn.BorderSizePixel = 0
+    FloatingBtn.Parent = ScreenGui
+    AddCorner(FloatingBtn, 16)
+    AddStroke(FloatingBtn, Theme.Accent, 1.5)
+    MakeDraggable(FloatingBtn, FloatingBtn)
+    FloatingBtn.MouseButton1Click:Connect(function()
+        ToggleMode("full")
+    end)
+
     return {
         ScreenGui = ScreenGui,
         MainFrame = MainFrame,
         ContentFrame = ContentFrame,
-        TabContainer = TabContainer,
+        Sidebar = Sidebar,
+        FloatingBtn = FloatingBtn,
     }
 end
 
@@ -1023,7 +1198,7 @@ local function SetupConnections()
     UserInputService.InputBegan:Connect(function(Input, GameProcessed)
         if GameProcessed then return end
         if Input.KeyCode == Enum.KeyCode.R and UIModule.GUI then
-            UIModule.GUI.ScreenGui.Enabled = not UIModule.GUI.ScreenGui.Enabled
+            ToggleMode(UIModule.UIVisible and "minimize" or "full")
         end
     end)
 end
