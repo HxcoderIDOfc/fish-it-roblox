@@ -697,6 +697,260 @@ function AutomationModule.UpdateWeather()
     end
 end
 
+-- ===================== INFINITE YIELD FE MODULE =====================
+local TeleportService = game:GetService("TeleportService")
+local VirtualUser = game:GetService("VirtualUser")
+
+local IYModule = {
+    Flying = false,
+    FlySpeed = 50,
+    Noclip = false,
+    InfJump = false,
+    ESPEnabled = false,
+    Fullbright = false,
+    AntiAFK = true,
+    WalkSpeed = 16,
+    WalkSpeedEnabled = false,
+    JumpPower = 50,
+    JumpPowerEnabled = false,
+    Spectating = nil,
+}
+
+local FlyBV, FlyBG, FlyConn, NoclipConn, InfJumpConn, AntiAFKConn, ESPConn
+local SavedLighting = nil
+local ESPFolder = nil
+
+function IYModule.StopFly()
+    IYModule.Flying = false
+    if FlyConn then pcall(function() FlyConn:Disconnect() end) FlyConn = nil end
+    if FlyBV then pcall(function() FlyBV:Destroy() end) FlyBV = nil end
+    if FlyBG then pcall(function() FlyBG:Destroy() end) FlyBG = nil end
+    if Humanoid then pcall(function() Humanoid.PlatformStand = false end) end
+end
+
+function IYModule.StartFly(Speed)
+    IYModule.StopFly()
+    if Speed then IYModule.FlySpeed = Speed end
+    if not RootPart or not Humanoid then return end
+    IYModule.Flying = true
+
+    FlyBG = Instance.new("BodyGyro")
+    FlyBG.P = 9e4
+    FlyBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+    FlyBG.CFrame = RootPart.CFrame
+    FlyBG.Parent = RootPart
+
+    FlyBV = Instance.new("BodyVelocity")
+    FlyBV.Velocity = Vector3.zero
+    FlyBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+    FlyBV.Parent = RootPart
+
+    Humanoid.PlatformStand = true
+
+    FlyConn = RunService.RenderStepped:Connect(function()
+        if not IYModule.Flying or not RootPart or not Humanoid or Humanoid.Health <= 0 then
+            IYModule.StopFly()
+            return
+        end
+        local Cam = Workspace.CurrentCamera
+        if not Cam then return end
+        local MoveDir = Humanoid.MoveDirection
+        if MoveDir.Magnitude > 0 then
+            -- Camera-relative flight (works on both PC WASD & Mobile thumbstick)
+            local Look = Cam.CFrame.LookVector
+            local Right = Cam.CFrame.RightVector
+            local FlatLook = Vector3.new(Look.X, 0, Look.Z)
+            local FlatRight = Vector3.new(Right.X, 0, Right.Z)
+            local ForwardAmt = FlatLook.Magnitude > 0 and MoveDir:Dot(FlatLook.Unit) or 0
+            local RightAmt = FlatRight.Magnitude > 0 and MoveDir:Dot(FlatRight.Unit) or 0
+            local Vel = (Look * ForwardAmt + Right * RightAmt)
+            if Vel.Magnitude > 0 then
+                FlyBV.Velocity = Vel.Unit * IYModule.FlySpeed
+            else
+                FlyBV.Velocity = Vector3.zero
+            end
+        else
+            FlyBV.Velocity = Vector3.zero
+        end
+        FlyBG.CFrame = Cam.CFrame
+    end)
+end
+
+function IYModule.SetNoclip(State)
+    IYModule.Noclip = State
+    if NoclipConn then pcall(function() NoclipConn:Disconnect() end) NoclipConn = nil end
+    if State then
+        NoclipConn = RunService.Stepped:Connect(function()
+            if not IYModule.Noclip or not Character then return end
+            for _, Part in ipairs(Character:GetDescendants()) do
+                if Part:IsA("BasePart") and Part.CanCollide then
+                    Part.CanCollide = false
+                end
+            end
+        end)
+    elseif Character then
+        for _, Part in ipairs(Character:GetDescendants()) do
+            if Part:IsA("BasePart") then
+                Part.CanCollide = true
+            end
+        end
+    end
+end
+
+function IYModule.SetInfJump(State)
+    IYModule.InfJump = State
+    if InfJumpConn then pcall(function() InfJumpConn:Disconnect() end) InfJumpConn = nil end
+    if State then
+        InfJumpConn = UserInputService.JumpRequest:Connect(function()
+            if IYModule.InfJump and Humanoid then
+                Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+            end
+        end)
+    end
+end
+
+local function AddESPToPlayer(Plr)
+    if Plr == LocalPlayer or not ESPFolder then return end
+    local function Attach(Char)
+        if not IYModule.ESPEnabled or not ESPFolder then return end
+        local Head = Char:WaitForChild("Head", 5) or Char:FindFirstChild("HumanoidRootPart")
+        if not Head then return end
+        local Old = ESPFolder:FindFirstChild("ESP_" .. Plr.Name)
+        if Old then Old:Destroy() end
+
+        local BB = Instance.new("BillboardGui")
+        BB.Name = "ESP_" .. Plr.Name
+        BB.Adornee = Head
+        BB.Size = UDim2.new(0, 140, 0, 36)
+        BB.StudsOffset = Vector3.new(0, 2.5, 0)
+        BB.AlwaysOnTop = true
+        BB.Parent = ESPFolder
+
+        local Lbl = Instance.new("TextLabel")
+        Lbl.BackgroundTransparency = 1
+        Lbl.Size = UDim2.new(1, 0, 1, 0)
+        Lbl.TextColor3 = Plr.TeamColor and Plr.TeamColor.Color or Color3.fromRGB(255, 123, 28)
+        Lbl.TextStrokeTransparency = 0.3
+        Lbl.TextSize = 11
+        Lbl.Font = Enum.Font.GothamBold
+        Lbl.Text = Plr.DisplayName
+        Lbl.Parent = BB
+
+        local HL = Instance.new("Highlight")
+        HL.FillColor = Color3.fromRGB(255, 123, 28)
+        HL.FillTransparency = 0.75
+        HL.OutlineColor = Color3.fromRGB(255, 255, 255)
+        HL.Adornee = Char
+        HL.Parent = BB
+    end
+    if Plr.Character then task.spawn(Attach, Plr.Character) end
+    Plr.CharacterAdded:Connect(Attach)
+end
+
+function IYModule.SetESP(State)
+    IYModule.ESPEnabled = State
+    if ESPConn then pcall(function() ESPConn:Disconnect() end) ESPConn = nil end
+    if ESPFolder then pcall(function() ESPFolder:Destroy() end) ESPFolder = nil end
+
+    if State then
+        ESPFolder = Instance.new("Folder")
+        ESPFolder.Name = "IY_ESP"
+        ESPFolder.Parent = LocalPlayer:FindFirstChild("PlayerGui")
+        for _, Plr in ipairs(Players:GetPlayers()) do
+            AddESPToPlayer(Plr)
+        end
+        ESPConn = Players.PlayerAdded:Connect(AddESPToPlayer)
+    end
+end
+
+function IYModule.SetFullbright(State)
+    IYModule.Fullbright = State
+    if State then
+        if not SavedLighting then
+            SavedLighting = {
+                Brightness = Lighting.Brightness,
+                ClockTime = Lighting.ClockTime,
+                FogEnd = Lighting.FogEnd,
+                GlobalShadows = Lighting.GlobalShadows,
+                Ambient = Lighting.Ambient,
+            }
+        end
+        Lighting.Brightness = 2
+        Lighting.ClockTime = 14
+        Lighting.FogEnd = 100000
+        Lighting.GlobalShadows = false
+        Lighting.Ambient = Color3.fromRGB(200, 200, 200)
+    elseif SavedLighting then
+        Lighting.Brightness = SavedLighting.Brightness
+        Lighting.ClockTime = SavedLighting.ClockTime
+        Lighting.FogEnd = SavedLighting.FogEnd
+        Lighting.GlobalShadows = SavedLighting.GlobalShadows
+        Lighting.Ambient = SavedLighting.Ambient
+    end
+end
+
+function IYModule.SetAntiAFK(State)
+    IYModule.AntiAFK = State
+    if AntiAFKConn then pcall(function() AntiAFKConn:Disconnect() end) AntiAFKConn = nil end
+    if State then
+        AntiAFKConn = LocalPlayer.Idled:Connect(function()
+            pcall(function()
+                VirtualUser:CaptureController()
+                VirtualUser:ClickButton2(Vector2.new())
+            end)
+        end)
+    end
+end
+
+function IYModule.GotoPlayer(Query)
+    local Target = FindPlayerByQuery(Query)
+    if Target and Target.Character and Target.Character:FindFirstChild("HumanoidRootPart") and RootPart then
+        RootPart.CFrame = Target.Character.HumanoidRootPart.CFrame * CFrame.new(0, 2, 3)
+        return true, Target.DisplayName
+    end
+    return false
+end
+
+function IYModule.SpectatePlayer(Query)
+    local Cam = Workspace.CurrentCamera
+    if not Cam then return false end
+    if not Query or Query == "" or IYModule.Spectating == Query then
+        IYModule.Spectating = nil
+        if Humanoid then Cam.CameraSubject = Humanoid end
+        return false, "Stopped"
+    end
+    local Target = FindPlayerByQuery(Query)
+    if Target and Target.Character and Target.Character:FindFirstChildOfClass("Humanoid") then
+        IYModule.Spectating = Query
+        Cam.CameraSubject = Target.Character:FindFirstChildOfClass("Humanoid")
+        return true, Target.DisplayName
+    end
+    return false
+end
+
+function IYModule.Rejoin()
+    pcall(function()
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+    end)
+end
+
+function IYModule.ServerHop()
+    local Ok, Raw = pcall(function()
+        return game:HttpGet("https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100")
+    end)
+    if not Ok or not Raw then return false end
+    local DecOk, Data = pcall(function() return HttpService:JSONDecode(Raw) end)
+    if DecOk and Data and Data.data then
+        for _, Srv in ipairs(Data.data) do
+            if Srv.id ~= game.JobId and Srv.playing < Srv.maxPlayers then
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, Srv.id, LocalPlayer)
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- ===================== UI MODULE & HELPERS (LYNX-STYLE DARK UI) =====================
 local TweenService = game:GetService("TweenService")
 local UIModule = {}
@@ -910,6 +1164,16 @@ local function UnloadScript()
     end
     ActiveConnections = {}
 
+    IYModule.StopFly()
+    IYModule.SetNoclip(false)
+    IYModule.SetInfJump(false)
+    IYModule.SetESP(false)
+    IYModule.SetFullbright(false)
+    IYModule.SetAntiAFK(false)
+    if Workspace.CurrentCamera and Humanoid then
+        pcall(function() Workspace.CurrentCamera.CameraSubject = Humanoid end)
+    end
+
     if UIModule.GUI and UIModule.GUI.ScreenGui then
         pcall(function() UIModule.GUI.ScreenGui:Destroy() end)
     end
@@ -960,14 +1224,27 @@ end
 local function CreateMainTabContent(Parent)
     local Tab = CreateTabFrame(Parent, "MainTab", true)
 
-    CreateSectionLabel(Tab, "Local Player")
-    CreateToggleButton(Tab, "WalkSpeed Boost", function(State)
-        ConfigModule.Set("default", "PlayerSettings.WalkSpeedEnabled", State)
-        ConfigModule.Set("default", "PlayerSettings.WalkSpeed", State and 35 or 16)
-        if Humanoid then Humanoid.WalkSpeed = State and 35 or 16 end
-    end, "Set speed to 35")
+    CreateSectionLabel(Tab, "Local Player (Infinite Yield)")
+    CreateTextBox(Tab, "Custom WalkSpeed (default 50)", function(Text)
+        local Num = tonumber(Text)
+        if Num and Num > 0 then
+            IYModule.WalkSpeed = Num
+            ConfigModule.Set("default", "PlayerSettings.WalkSpeed", Num)
+            if IYModule.WalkSpeedEnabled and Humanoid then Humanoid.WalkSpeed = Num end
+        end
+    end)
 
-    CreateToggleButton(Tab, "JumpPower Boost", function(State)
+    CreateToggleButton(Tab, "WalkSpeed (IY)", function(State)
+        IYModule.WalkSpeedEnabled = State
+        local Spd = State and (tonumber(ConfigModule.Get("default").PlayerSettings.WalkSpeed) or 50) or 16
+        if Spd == 16 and State then Spd = 50 end
+        ConfigModule.Set("default", "PlayerSettings.WalkSpeedEnabled", State)
+        ConfigModule.Set("default", "PlayerSettings.WalkSpeed", Spd)
+        if Humanoid then Humanoid.WalkSpeed = Spd end
+    end, "Enforced WalkSpeed (default 50)")
+
+    CreateToggleButton(Tab, "JumpPower (IY)", function(State)
+        IYModule.JumpPowerEnabled = State
         ConfigModule.Set("default", "PlayerSettings.JumpPowerEnabled", State)
         ConfigModule.Set("default", "PlayerSettings.JumpPower", State and 100 or 50)
         if Humanoid then
@@ -975,6 +1252,22 @@ local function CreateMainTabContent(Parent)
             Humanoid.JumpPower = State and 100 or 50
         end
     end, "Set jump power to 100")
+
+    CreateToggleButton(Tab, "Fly (IY)", function(State)
+        if State then
+            IYModule.StartFly(IYModule.FlySpeed)
+        else
+            IYModule.StopFly()
+        end
+    end, "Camera-relative flight (PC & Mobile)")
+
+    CreateToggleButton(Tab, "Noclip (IY)", function(State)
+        IYModule.SetNoclip(State)
+    end, "Walk through walls & barriers")
+
+    CreateToggleButton(Tab, "Infinite Jump (IY)", function(State)
+        IYModule.SetInfJump(State)
+    end)
 
     CreateToggleButton(Tab, "Freeze Position", function(State)
         ConfigModule.Set("default", "PlayerSettings.FreezePosition", State)
@@ -1113,10 +1406,65 @@ local function CreateTradeTabContent(Parent)
         AutomationModule.AutoAcceptTrade = State
     end, "Auto-click Yes on incoming trade popup")
 
+    CreateSectionLabel(Tab, "Player Actions (IY)")
+    CreateActionButton(Tab, "🚀 Goto Selected Player", function()
+        local Ok, Name = IYModule.GotoPlayer(AutomationModule.TradeTargetPlayer)
+        ShowNotification(Ok and "🚀 Teleported" or "⚠️ Not Found", Ok and ("Teleported to " .. tostring(Name)) or "Select a valid player first!", 2)
+    end)
+
+    CreateActionButton(Tab, "👁️ Spectate / Unspectate", function()
+        local Ok, Info = IYModule.SpectatePlayer(AutomationModule.TradeTargetPlayer)
+        if Ok then
+            ShowNotification("👁️ Spectating", "Watching " .. tostring(Info), 2)
+        else
+            ShowNotification("👁️ Spectate", Info == "Stopped" and "Returned camera to you" or "Select a valid player first!", 2)
+        end
+    end)
+
     CreateSectionLabel(Tab, "Trade Safety")
     CreateToggleButton(Tab, "Auto Favorite Rare+", function(State)
         AutomationModule.AutoFavoriteActive = State
     end, "Keep rare fish locked during farming")
+end
+
+local function CreateToolsTabContent(Parent)
+    local Tab = CreateTabFrame(Parent, "ToolsTab", false)
+    CreateSectionLabel(Tab, "Infinite Yield Visuals & Utility")
+
+    CreateToggleButton(Tab, "Player ESP (IY)", function(State)
+        IYModule.SetESP(State)
+    end, "Show player names & highlights")
+
+    CreateToggleButton(Tab, "Fullbright (IY)", function(State)
+        IYModule.SetFullbright(State)
+    end, "Remove darkness & fog")
+
+    CreateToggleButton(Tab, "Anti-AFK (IY)", function(State)
+        IYModule.SetAntiAFK(State)
+    end, "Prevent 20-min idle kick")
+
+    CreateTextBox(Tab, "Fly Speed (default 50)", function(Text)
+        local Num = tonumber(Text)
+        if Num and Num > 0 then
+            IYModule.FlySpeed = Num
+        end
+    end)
+
+    CreateSectionLabel(Tab, "Server & Character")
+    CreateActionButton(Tab, "🔄 Rejoin Server (IY)", function()
+        IYModule.Rejoin()
+    end)
+
+    CreateActionButton(Tab, "🌐 Server Hop (IY)", function()
+        ShowNotification("🌐 Server Hop", "Finding another server...", 2)
+        if not IYModule.ServerHop() then
+            ShowNotification("⚠️ Failed", "No available server found", 3)
+        end
+    end)
+
+    CreateActionButton(Tab, "💀 Respawn Character", function()
+        if Humanoid then Humanoid.Health = 0 end
+    end)
 end
 
 local function CreateQuestTabContent(Parent)
@@ -1516,6 +1864,7 @@ local function CreateUI()
         { Name = "Trade", Icon = "🔄" },
         { Name = "Quest", Icon = "📋" },
         { Name = "Shop", Icon = "🛒" },
+        { Name = "Tools", Icon = "🛠️" },
         { Name = "Premium", Icon = "⭐" },
         { Name = "Settings", Icon = "⚙️" },
     }
@@ -1556,6 +1905,7 @@ local function CreateUI()
     CreateTradeTabContent(ContentFrame)
     CreateQuestTabContent(ContentFrame)
     CreateShopTabContent(ContentFrame)
+    CreateToolsTabContent(ContentFrame)
     CreatePremiumTabContent(ContentFrame)
     CreateSettingsTabContent(ContentFrame)
 
@@ -1676,6 +2026,7 @@ local function Initialize()
     UIModule.GUI = CreateUI()
     if UIModule.GUI then
         SetupConnections()
+        IYModule.SetAntiAFK(true)
     end
 end
 
