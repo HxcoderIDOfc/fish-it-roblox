@@ -273,6 +273,13 @@ local AutomationModule = {
     TotemActive = false,
     AutoSellActive = false,
     AutoWeatherActive = false,
+    AutoFavoriteActive = false,
+    AutoTradeActive = false,
+    AutoAcceptTrade = false,
+    TradeTargetPlayer = "",
+    AutoEnchant1Active = false,
+    AutoEnchant2Active = false,
+    AutoBattlepassActive = false,
     MFSMode = false,
     FishingMode = "Instant",
     FishingConfig = {
@@ -280,6 +287,8 @@ local AutomationModule = {
         CancelDelay = 0.1,
         OneSecondFiveFish = false,
     },
+    SelectedWeathers = {}, -- Max 3 slots (Storm, Wind, Fog, Shiny, Treasure Hunt)
+    MaxWeatherSlots = 3,
     ActiveQuests = {
         Lever = false,
         Ruin = false,
@@ -299,6 +308,10 @@ local RemoteHints = {
     Buy = { "Buy", "Purchase", "BuyItem", "BuyRod", "BuyBait", "BuyBobber" },
     Weather = { "Weather", "ChangeWeather", "SetWeather" },
     Quest = { "Quest", "CompleteQuest", "ClaimQuest", "Interact" },
+    Trade = { "Trade", "AcceptTrade", "SendTrade", "TradeRequest" },
+    Favorite = { "Favorite", "ToggleFavorite", "LockItem" },
+    Enchant = { "Enchant", "RollEnchant", "ApplyEnchant" },
+    Battlepass = { "ClaimBattlepass", "Battlepass", "ClaimReward" },
 }
 
 local LastRun = {}
@@ -464,6 +477,58 @@ function AutomationModule.RunQuest(Keyword)
     end
     local QuestRemote = FindRemote(RemoteHints.Quest)
     if QuestRemote then InvokeRemote(QuestRemote, Keyword) end
+end
+
+function AutomationModule.AutoFavorite()
+    if not CooldownReady("Favorite", 2.0) then return end
+    local Backpack = LocalPlayer:FindFirstChild("Backpack")
+    if not Backpack then return end
+    local FavRemote = FindRemote(RemoteHints.Favorite)
+
+    for _, Item in ipairs(Backpack:GetChildren()) do
+        local Rarity = Item:GetAttribute("Rarity")
+        if (Rarity == "Rare" or Rarity == "Legendary" or Rarity == "Mythical" or Rarity == "Secret") and not Item:GetAttribute("Favorited") then
+            if FavRemote then
+                InvokeRemote(FavRemote, Item)
+            else
+                Item:SetAttribute("Favorited", true)
+            end
+        end
+    end
+end
+
+function AutomationModule.UpdateTrade()
+    if not CooldownReady("Trade", 1.5) then return end
+    local TradeRemote = FindRemote(RemoteHints.Trade)
+    if not TradeRemote then return end
+
+    if AutomationModule.AutoTradeActive and AutomationModule.TradeTargetPlayer ~= "" then
+        local Target = Players:FindFirstChild(AutomationModule.TradeTargetPlayer)
+        if Target then
+            InvokeRemote(TradeRemote, "Send", Target)
+        end
+    end
+    if AutomationModule.AutoAcceptTrade then
+        InvokeRemote(TradeRemote, "Accept")
+    end
+end
+
+function AutomationModule.UpdateWeather()
+    if not AutomationModule.AutoWeatherActive then return end
+    if not CooldownReady("Weather", 5.0) then return end
+
+    local WeatherRemote = FindRemote(RemoteHints.Weather)
+    if not WeatherRemote then return end
+
+    local Count = 0
+    for WeatherName, Selected in pairs(AutomationModule.SelectedWeathers) do
+        if Selected then
+            Count = Count + 1
+            if Count <= AutomationModule.MaxWeatherSlots then
+                InvokeRemote(WeatherRemote, WeatherName)
+            end
+        end
+    end
 end
 
 -- ===================== UI MODULE & HELPERS (LYNX-STYLE DARK UI) =====================
@@ -771,6 +836,45 @@ local function CreateAutomationTabContent(Parent)
     CreateToggleButton(Tab, "1 Second 5 Fish", function(State)
         AutomationModule.FishingConfig.OneSecondFiveFish = State
     end, "Fast cast & reel interval")
+
+    CreateSectionLabel(Tab, "Farming & Enchants")
+    CreateToggleButton(Tab, "Auto Favorite (Rare+)", function(State)
+        AutomationModule.AutoFavoriteActive = State
+    end, "Protect Rare/Legendary/Mythical/Secret")
+
+    CreateToggleButton(Tab, "Auto Enchant 1", function(State)
+        AutomationModule.AutoEnchant1Active = State
+    end)
+
+    CreateToggleButton(Tab, "Auto Enchant 2", function(State)
+        AutomationModule.AutoEnchant2Active = State
+    end)
+
+    CreateToggleButton(Tab, "Auto Claim Battlepass", function(State)
+        AutomationModule.AutoBattlepassActive = State
+    end)
+end
+
+local function CreateTradeTabContent(Parent)
+    local Tab = CreateTabFrame(Parent, "TradeTab", false)
+    CreateSectionLabel(Tab, "Player Trade")
+
+    CreateTextBox(Tab, "Target Username (e.g., Player123)", function(Text)
+        AutomationModule.TradeTargetPlayer = Text
+    end)
+
+    CreateToggleButton(Tab, "Auto Send Trade", function(State)
+        AutomationModule.AutoTradeActive = State
+    end, "Send trade request to target player")
+
+    CreateToggleButton(Tab, "Auto Accept Trade", function(State)
+        AutomationModule.AutoAcceptTrade = State
+    end, "Automatically accept incoming trades")
+
+    CreateSectionLabel(Tab, "Trade Safety")
+    CreateToggleButton(Tab, "Auto Favorite Rare+", function(State)
+        AutomationModule.AutoFavoriteActive = State
+    end, "Keep rare fish locked during farming")
 end
 
 local function CreateQuestTabContent(Parent)
@@ -815,9 +919,55 @@ local function CreateShopTabContent(Parent)
         AutomationModule.AutoSellActive = State
     end, "Auto sell non-favorited fish")
 
-    CreateToggleButton(Tab, "Auto Weather", function(State)
-        AutomationModule.AutoWeatherActive = State
+    CreateActionButton(Tab, "💎 Auto Sell Enchant Stone", function()
+        local Backpack = LocalPlayer:FindFirstChild("Backpack")
+        local SellRemote = FindRemote(RemoteHints.Sell)
+        if Backpack and SellRemote then
+            for _, Item in ipairs(Backpack:GetChildren()) do
+                if Item.Name:find("Enchant Stone") and not Item:GetAttribute("Favorited") then
+                    InvokeRemote(SellRemote, Item)
+                end
+            end
+        end
     end)
+
+    CreateActionButton(Tab, "🧳 Buy Traveling Merchant", function()
+        AutomationModule.RunQuest("Merchant")
+    end)
+
+    CreateActionButton(Tab, "🎟️ Buy Tix Shop", function()
+        AutomationModule.RunQuest("Tix")
+    end)
+
+    CreateSectionLabel(Tab, "Weather Machine (Max 3 Slots)")
+
+    local WeatherList = {
+        { Label = "Storm (Badai)", Key = "Storm" },
+        { Label = "Wind (Angin)", Key = "Wind" },
+        { Label = "Fog (Kabut)", Key = "Fog" },
+        { Label = "Shiny (Bersinar)", Key = "Shiny" },
+        { Label = "Treasure Hunt", Key = "Treasure Hunt" },
+    }
+    for _, W in ipairs(WeatherList) do
+        CreateToggleButton(Tab, "Slot: " .. W.Label, function(State)
+            if State then
+                local ActiveCount = 0
+                for _, V in pairs(AutomationModule.SelectedWeathers) do
+                    if V then ActiveCount = ActiveCount + 1 end
+                end
+                if ActiveCount >= AutomationModule.MaxWeatherSlots then
+                    ShowNotification("⚠️ Max 3 Slots", "Weather Machine maksimal 3 slot!", 3)
+                    AutomationModule.SelectedWeathers[W.Key] = false
+                    return
+                end
+            end
+            AutomationModule.SelectedWeathers[W.Key] = State
+        end)
+    end
+
+    CreateToggleButton(Tab, "Auto Weather (Selected)", function(State)
+        AutomationModule.AutoWeatherActive = State
+    end, "Aktifkan maksimal 3 cuaca terpilih")
 end
 
 local function CreatePremiumTabContent(Parent)
@@ -1068,6 +1218,7 @@ local function CreateUI()
     local Tabs = {
         { Name = "Main", Icon = "🏠" },
         { Name = "Automation", Icon = "🤖" },
+        { Name = "Trade", Icon = "🔄" },
         { Name = "Quest", Icon = "📋" },
         { Name = "Shop", Icon = "🛒" },
         { Name = "Premium", Icon = "⭐" },
@@ -1107,6 +1258,7 @@ local function CreateUI()
 
     CreateMainTabContent(ContentFrame)
     CreateAutomationTabContent(ContentFrame)
+    CreateTradeTabContent(ContentFrame)
     CreateQuestTabContent(ContentFrame)
     CreateShopTabContent(ContentFrame)
     CreatePremiumTabContent(ContentFrame)
@@ -1170,9 +1322,26 @@ local function UpdateScript()
     if AutomationModule.AutoSellActive and CooldownReady("AutoSell", 5) then
         AutomationModule.AutoSell()
     end
-    if AutomationModule.AutoWeatherActive and CooldownReady("Weather", 5) then
-        local WeatherRemote = FindRemote(RemoteHints.Weather)
-        if WeatherRemote then InvokeRemote(WeatherRemote, "Rain") end
+    if AutomationModule.AutoFavoriteActive then
+        AutomationModule.AutoFavorite()
+    end
+    if AutomationModule.AutoTradeActive or AutomationModule.AutoAcceptTrade then
+        AutomationModule.UpdateTrade()
+    end
+    if AutomationModule.AutoEnchant1Active and CooldownReady("Enchant1", 1.5) then
+        local EnchantRemote = FindRemote(RemoteHints.Enchant)
+        if EnchantRemote then InvokeRemote(EnchantRemote, 1) end
+    end
+    if AutomationModule.AutoEnchant2Active and CooldownReady("Enchant2", 1.5) then
+        local EnchantRemote = FindRemote(RemoteHints.Enchant)
+        if EnchantRemote then InvokeRemote(EnchantRemote, 2) end
+    end
+    if AutomationModule.AutoBattlepassActive and CooldownReady("Battlepass", 5) then
+        local BpRemote = FindRemote(RemoteHints.Battlepass)
+        if BpRemote then InvokeRemote(BpRemote, "ClaimAll") end
+    end
+    if AutomationModule.AutoWeatherActive then
+        AutomationModule.UpdateWeather()
     end
 
     for Key, Active in pairs(AutomationModule.ActiveQuests) do
