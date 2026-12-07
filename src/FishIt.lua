@@ -885,11 +885,45 @@ local function CreateTabFrame(Parent, Name, Visible)
     return Tab
 end
 
+local ActiveConnections = {}
+
+local function UnloadScript()
+    ScriptEnabled = false
+    AutomationModule.FishingActive = false
+    AutomationModule.FarmingActive = false
+    AutomationModule.TotemActive = false
+    AutomationModule.AutoSellActive = false
+    AutomationModule.AutoWeatherActive = false
+    AutomationModule.AutoFavoriteActive = false
+    AutomationModule.AutoTradeActive = false
+    AutomationModule.AutoAcceptTrade = false
+    AutomationModule.AutoEnchant1Active = false
+    AutomationModule.AutoEnchant2Active = false
+    AutomationModule.AutoBattlepassActive = false
+    AutomationModule.MFSMode = false
+    for K in pairs(AutomationModule.ActiveQuests) do
+        AutomationModule.ActiveQuests[K] = false
+    end
+
+    for _, Conn in ipairs(ActiveConnections) do
+        pcall(function() Conn:Disconnect() end)
+    end
+    ActiveConnections = {}
+
+    if UIModule.GUI and UIModule.GUI.ScreenGui then
+        pcall(function() UIModule.GUI.ScreenGui:Destroy() end)
+    end
+    UIModule.GUI = nil
+    UIModule.UIVisible = false
+end
+
 local function ToggleMode(Mode)
     UIModule.CurrentMode = Mode
     local GUI = UIModule.GUI
     if not GUI then return end
-    if Mode == "close" or Mode == "minimize" then
+    if Mode == "close" then
+        UnloadScript()
+    elseif Mode == "minimize" then
         GUI.MainFrame.Visible = false
         GUI.FloatingBtn.Visible = true
         UIModule.UIVisible = false
@@ -1613,24 +1647,24 @@ local function UpdateScript()
 end
 
 local function SetupConnections()
-    LocalPlayer.CharacterAdded:Connect(function(NewCharacter)
+    table.insert(ActiveConnections, LocalPlayer.CharacterAdded:Connect(function(NewCharacter)
         Character = NewCharacter
         Humanoid = Character:WaitForChild("Humanoid", 5)
         RootPart = Character:WaitForChild("HumanoidRootPart", 5)
-    end)
+    end))
 
-    RunService.Heartbeat:Connect(function()
+    table.insert(ActiveConnections, RunService.Heartbeat:Connect(function()
         if ScriptEnabled and Humanoid and Humanoid.Health > 0 then
             UpdateScript()
         end
-    end)
+    end))
 
-    UserInputService.InputBegan:Connect(function(Input, GameProcessed)
+    table.insert(ActiveConnections, UserInputService.InputBegan:Connect(function(Input, GameProcessed)
         if GameProcessed then return end
         if Input.KeyCode == Enum.KeyCode.R and UIModule.GUI then
             ToggleMode(UIModule.UIVisible and "minimize" or "full")
         end
-    end)
+    end))
 end
 
 local function Initialize()
