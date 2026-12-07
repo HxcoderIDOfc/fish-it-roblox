@@ -324,7 +324,58 @@ local function CooldownReady(Key, Interval)
     return false
 end
 
+local NetFolderCache = nil
+local function GetSleitnickNetFolder()
+    if NetFolderCache and NetFolderCache.Parent then
+        return NetFolderCache
+    end
+    local Packages = ReplicatedStorage:FindFirstChild("Packages")
+    if Packages then
+        local Index = Packages:FindFirstChild("_Index")
+        if Index then
+            for _, Child in ipairs(Index:GetChildren()) do
+                if string.find(string.lower(Child.Name), "sleitnick_net", 1, true) then
+                    local Net = Child:FindFirstChild("net")
+                    if Net then
+                        NetFolderCache = Net
+                        return Net
+                    end
+                end
+            end
+        end
+        local DirectNet = Packages:FindFirstChild("Net")
+        if DirectNet then
+            NetFolderCache = DirectNet
+            return DirectNet
+        end
+    end
+    return nil
+end
+
+local function GetNetRemote(ExactName)
+    local Net = GetSleitnickNetFolder()
+    if Net then
+        local Found = Net:FindFirstChild(ExactName)
+        if Found then return Found end
+    end
+    return nil
+end
+
 local function FindRemote(HintList)
+    local Net = GetSleitnickNetFolder()
+    if Net then
+        for _, Desc in ipairs(Net:GetChildren()) do
+            if Desc:IsA("RemoteEvent") or Desc:IsA("RemoteFunction") then
+                local LowerName = string.lower(Desc.Name)
+                for _, Hint in ipairs(HintList) do
+                    if string.find(LowerName, string.lower(Hint), 1, true) then
+                        return Desc
+                    end
+                end
+            end
+        end
+    end
+
     local Containers = {
         ReplicatedStorage:FindFirstChild("Events"),
         ReplicatedStorage:FindFirstChild("Remotes"),
@@ -359,7 +410,33 @@ local function InvokeRemote(Remote, ...)
     return false
 end
 
+local function ClickGuiButton(Btn)
+    if not Btn or not Btn:IsA("GuiButton") then return false end
+    if type(firesignal) == "function" then
+        pcall(firesignal, Btn.MouseButton1Click)
+        pcall(firesignal, Btn.Activated)
+        return true
+    end
+    if type(getconnections) == "function" then
+        local Clicked = false
+        for _, Conn in ipairs(getconnections(Btn.MouseButton1Click)) do
+            pcall(function() Conn:Fire() end)
+            Clicked = true
+        end
+        for _, Conn in ipairs(getconnections(Btn.Activated)) do
+            pcall(function() Conn:Fire() end)
+            Clicked = true
+        end
+        if Clicked then return true end
+    end
+    return false
+end
+
 local function EnsureRodEquipped()
+    local EquipRemote = GetNetRemote("RE/EquipToolFromHotbar")
+    if EquipRemote then
+        InvokeRemote(EquipRemote, 1)
+    end
     if not Character then return nil end
     for _, Item in ipairs(Character:GetChildren()) do
         if Item:IsA("Tool") and (Item.Name:find("Rod") or Item.Name:find("rod")) then
@@ -379,17 +456,18 @@ local function EnsureRodEquipped()
 end
 
 local function TriggerRod(Rod)
-    if not Rod then return end
-    pcall(function() Rod:Activate() end)
-    local Handle = Rod:FindFirstChild("Handle")
-    if Handle then
-        local CD = Handle:FindFirstChildOfClass("ClickDetector")
-        if CD and type(fireclickdetector) == "function" then
-            pcall(fireclickdetector, CD)
+    if Rod then
+        pcall(function() Rod:Activate() end)
+        local Handle = Rod:FindFirstChild("Handle")
+        if Handle then
+            local CD = Handle:FindFirstChildOfClass("ClickDetector")
+            if CD and type(fireclickdetector) == "function" then
+                pcall(fireclickdetector, CD)
+            end
         end
+        local RodRemote = Rod:FindFirstChildOfClass("RemoteEvent")
+        if RodRemote then InvokeRemote(RodRemote) end
     end
-    local RodRemote = Rod:FindFirstChildOfClass("RemoteEvent")
-    if RodRemote then InvokeRemote(RodRemote) end
     local CastRemote = FindRemote(RemoteHints.Cast)
     if CastRemote then InvokeRemote(CastRemote) end
 end
@@ -407,19 +485,38 @@ function AutomationModule.UpdateFishing()
     if not CooldownReady("Fishing", Delay) then return end
 
     local Rod = EnsureRodEquipped()
-    if not Rod then return end
+
+    -- Fish It Sleitnick Net remotes
+    local ChargeRemote = GetNetRemote("RF/ChargeFishingRod")
+    local MinigameRemote = GetNetRemote("RF/RequestFishingMinigameStarted")
+    local CompleteRemote = GetNetRemote("RE/FishingCompleted")
 
     local Repeats = (AutomationModule.FishingMode == "Blatant" or AutomationModule.MFSMode) and 3 or 1
     for _ = 1, Repeats do
-        TriggerRod(Rod)
-        if AutomationModule.FishingMode ~= "Legit" then
-            local CatchRemote = FindRemote(RemoteHints.Catch)
-            if CatchRemote then InvokeRemote(CatchRemote, true) end
+        if ChargeRemote and MinigameRemote and CompleteRemote then
+            InvokeRemote(ChargeRemote, nil, nil, Workspace:GetServerTimeNow(), nil)
+            InvokeRemote(MinigameRemote, 0, 0)
+            if AutomationModule.FishingMode ~= "Legit" then
+                InvokeRemote(CompleteRemote)
+            end
+        else
+            if not Rod then return end
+            TriggerRod(Rod)
+            if AutomationModule.FishingMode ~= "Legit" then
+                local CatchRemote = FindRemote(RemoteHints.Catch)
+                if CatchRemote then InvokeRemote(CatchRemote, true) end
+            end
         end
     end
 end
 
 function AutomationModule.AutoSell()
+    local SellAllRemote = GetNetRemote("RF/SellAllItems")
+    if SellAllRemote then
+        InvokeRemote(SellAllRemote)
+        return
+    end
+
     local Backpack = LocalPlayer:FindFirstChild("Backpack")
     if not Backpack then return end
     local SellRemote = FindRemote(RemoteHints.Sell)
@@ -483,7 +580,7 @@ function AutomationModule.AutoFavorite()
     if not CooldownReady("Favorite", 2.0) then return end
     local Backpack = LocalPlayer:FindFirstChild("Backpack")
     if not Backpack then return end
-    local FavRemote = FindRemote(RemoteHints.Favorite)
+    local FavRemote = GetNetRemote("RE/FavoriteItem") or FindRemote(RemoteHints.Favorite)
 
     for _, Item in ipairs(Backpack:GetChildren()) do
         local Rarity = Item:GetAttribute("Rarity")
@@ -497,19 +594,88 @@ function AutomationModule.AutoFavorite()
     end
 end
 
-function AutomationModule.UpdateTrade()
-    if not CooldownReady("Trade", 1.5) then return end
-    local TradeRemote = FindRemote(RemoteHints.Trade)
-    if not TradeRemote then return end
-
-    if AutomationModule.AutoTradeActive and AutomationModule.TradeTargetPlayer ~= "" then
-        local Target = Players:FindFirstChild(AutomationModule.TradeTargetPlayer)
-        if Target then
-            InvokeRemote(TradeRemote, "Send", Target)
+local function FindPlayerByQuery(Query)
+    if not Query or Query == "" then return nil end
+    local LowerQuery = string.lower(Query)
+    for _, Plr in ipairs(Players:GetPlayers()) do
+        if Plr ~= LocalPlayer then
+            if string.find(string.lower(Plr.Name), LowerQuery, 1, true) or string.find(string.lower(Plr.DisplayName), LowerQuery, 1, true) then
+                return Plr
+            end
         end
     end
-    if AutomationModule.AutoAcceptTrade then
-        InvokeRemote(TradeRemote, "Accept")
+    return nil
+end
+
+local function TryAutoClickTradeAccept()
+    local PlayerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not PlayerGui then return false end
+
+    for _, Gui in ipairs(PlayerGui:GetChildren()) do
+        if Gui:IsA("ScreenGui") and Gui.Enabled and Gui.Name ~= "FishItGui" then
+            for _, Desc in ipairs(Gui:GetDescendants()) do
+                if Desc:IsA("TextLabel") and Desc.Visible then
+                    local Txt = string.lower(Desc.Text or "")
+                    if string.find(Txt, "trade request", 1, true) or (string.find(Txt, "trade", 1, true) and string.find(Txt, "accept", 1, true)) then
+                        local Container = Desc.Parent
+                        if Container then
+                            for _, Child in ipairs(Container:GetDescendants()) do
+                                if Child:IsA("TextButton") and Child.Visible then
+                                    local BtnTxt = string.lower(Child.Text or "")
+                                    if BtnTxt == "yes" or BtnTxt == "accept" or BtnTxt == "ya" or BtnTxt == "terima" then
+                                        if ClickGuiButton(Child) then
+                                            return true
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+function AutomationModule.UpdateTrade()
+    if AutomationModule.AutoAcceptTrade and CooldownReady("TradeAccept", 0.35) then
+        local AcceptedGui = TryAutoClickTradeAccept()
+        if not AcceptedGui then
+            local AcceptRemote = GetNetRemote("RF/AcceptTrade") or GetNetRemote("RE/AcceptTrade")
+            if AcceptRemote then InvokeRemote(AcceptRemote, true) end
+        end
+    end
+
+    if AutomationModule.AutoTradeActive and CooldownReady("TradeSend", 1.5) then
+        local Target = FindPlayerByQuery(AutomationModule.TradeTargetPlayer)
+        if Target then
+            -- Ensure an item is held if required by game
+            local EquippedTool = Character and Character:FindFirstChildOfClass("Tool")
+            if not EquippedTool then
+                local Backpack = LocalPlayer:FindFirstChild("Backpack")
+                if Backpack and Humanoid then
+                    for _, Item in ipairs(Backpack:GetChildren()) do
+                        if Item:IsA("Tool") and not (Item.Name:find("Rod") or Item.Name:find("rod")) then
+                            pcall(function() Humanoid:EquipTool(Item) end)
+                            EquippedTool = Item
+                            break
+                        end
+                    end
+                end
+            end
+
+            local InitTrade = GetNetRemote("RF/InitiateTrade")
+            if InitTrade then
+                local ItemUuid = EquippedTool and (EquippedTool:GetAttribute("UUID") or EquippedTool:GetAttribute("Id") or EquippedTool.Name)
+                InvokeRemote(InitTrade, Target.UserId, ItemUuid)
+            else
+                local TradeRemote = FindRemote(RemoteHints.Trade)
+                if TradeRemote then
+                    InvokeRemote(TradeRemote, Target)
+                end
+            end
+        end
     end
 end
 
@@ -517,7 +683,7 @@ function AutomationModule.UpdateWeather()
     if not AutomationModule.AutoWeatherActive then return end
     if not CooldownReady("Weather", 5.0) then return end
 
-    local WeatherRemote = FindRemote(RemoteHints.Weather)
+    local WeatherRemote = GetNetRemote("RF/PurchaseWeatherEvent") or FindRemote(RemoteHints.Weather)
     if not WeatherRemote then return end
 
     local Count = 0
@@ -859,17 +1025,59 @@ local function CreateTradeTabContent(Parent)
     local Tab = CreateTabFrame(Parent, "TradeTab", false)
     CreateSectionLabel(Tab, "Player Trade")
 
-    CreateTextBox(Tab, "Target Username (e.g., Player123)", function(Text)
+    local PlayerList = {}
+    local PlayerIdx = 0
+    local SelectBtn = CreateActionButton(Tab, "👤 Select Player: (None)", function() end)
+
+    local function RefreshPlayers()
+        PlayerList = {}
+        for _, Plr in ipairs(Players:GetPlayers()) do
+            if Plr ~= LocalPlayer then
+                table.insert(PlayerList, Plr)
+            end
+        end
+        if #PlayerList == 0 then
+            PlayerIdx = 0
+            AutomationModule.TradeTargetPlayer = ""
+            SelectBtn.Text = "👤 Select Player: (No other players)"
+        else
+            PlayerIdx = ((PlayerIdx - 1) % #PlayerList) + 1
+            local Picked = PlayerList[PlayerIdx]
+            AutomationModule.TradeTargetPlayer = Picked.Name
+            SelectBtn.Text = "👤 Target: " .. Picked.DisplayName .. " (@" .. Picked.Name .. ")"
+        end
+    end
+
+    SelectBtn.MouseButton1Click:Connect(function()
+        if #PlayerList == 0 then
+            RefreshPlayers()
+        else
+            PlayerIdx = (PlayerIdx % #PlayerList) + 1
+            local Picked = PlayerList[PlayerIdx]
+            AutomationModule.TradeTargetPlayer = Picked.Name
+            SelectBtn.Text = "👤 Target: " .. Picked.DisplayName .. " (@" .. Picked.Name .. ")"
+        end
+    end)
+
+    CreateActionButton(Tab, "🔄 Refresh Player List", function()
+        RefreshPlayers()
+        ShowNotification("🔄 Players", "Found " .. tostring(#PlayerList) .. " player(s)", 2)
+    end)
+
+    CreateTextBox(Tab, "Or type username / display name...", function(Text)
         AutomationModule.TradeTargetPlayer = Text
+        if Text ~= "" then
+            SelectBtn.Text = "👤 Target: " .. Text
+        end
     end)
 
     CreateToggleButton(Tab, "Auto Send Trade", function(State)
         AutomationModule.AutoTradeActive = State
-    end, "Send trade request to target player")
+    end, "Send trade request to selected player")
 
     CreateToggleButton(Tab, "Auto Accept Trade", function(State)
         AutomationModule.AutoAcceptTrade = State
-    end, "Automatically accept incoming trades")
+    end, "Auto-click Yes on incoming trade popup")
 
     CreateSectionLabel(Tab, "Trade Safety")
     CreateToggleButton(Tab, "Auto Favorite Rare+", function(State)
@@ -1125,6 +1333,59 @@ local function CreateUI()
     VersionBadge.BorderSizePixel = 0
     VersionBadge.Parent = Header
     AddCorner(VersionBadge, 5)
+
+    local SearchBox = Instance.new("TextBox")
+    SearchBox.Name = "SearchBox"
+    SearchBox.BackgroundColor3 = Theme.Card
+    SearchBox.TextColor3 = Theme.TextPrimary
+    SearchBox.PlaceholderColor3 = Theme.TextMuted
+    SearchBox.PlaceholderText = "🔍 Search..."
+    SearchBox.Text = ""
+    SearchBox.ClearTextOnFocus = false
+    SearchBox.TextSize = 11
+    SearchBox.Font = Enum.Font.Gotham
+    SearchBox.TextXAlignment = Enum.TextXAlignment.Left
+    SearchBox.Size = UDim2.new(0, 140, 0, 24)
+    SearchBox.Position = UDim2.new(1, -210, 0.5, -12)
+    SearchBox.BorderSizePixel = 0
+    SearchBox.Parent = Header
+    AddCorner(SearchBox, 6)
+    AddStroke(SearchBox, Theme.Border, 1)
+
+    local SearchPad = Instance.new("UIPadding")
+    SearchPad.PaddingLeft = UDim.new(0, 8)
+    SearchPad.PaddingRight = UDim.new(0, 8)
+    SearchPad.Parent = SearchBox
+
+    SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
+        local Query = string.lower(SearchBox.Text or "")
+        local ContentFrame = MainFrame:FindFirstChild("ContentFrame")
+        if not ContentFrame then return end
+        for _, Tab in ipairs(ContentFrame:GetChildren()) do
+            if Tab:IsA("Frame") and Tab.Visible then
+                for _, Item in ipairs(Tab:GetChildren()) do
+                    if Item:IsA("GuiObject") then
+                        if Query == "" then
+                            Item.Visible = true
+                        else
+                            local Match = false
+                            if Item:IsA("TextButton") or Item:IsA("TextLabel") then
+                                Match = string.find(string.lower(Item.Text or ""), Query, 1, true) ~= nil
+                            else
+                                for _, Sub in ipairs(Item:GetDescendants()) do
+                                    if (Sub:IsA("TextLabel") or Sub:IsA("TextButton")) and string.find(string.lower(Sub.Text or ""), Query, 1, true) then
+                                        Match = true
+                                        break
+                                    end
+                                end
+                            end
+                            Item.Visible = Match
+                        end
+                    end
+                end
+            end
+        end
+    end)
 
     local MinBtn = Instance.new("TextButton")
     MinBtn.Text = "—"
