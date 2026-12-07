@@ -281,10 +281,12 @@ local AutomationModule = {
     AutoEnchant2Active = false,
     AutoBattlepassActive = false,
     MFSMode = false,
+    SafeMode = true, -- Lynx-style anti-detect ON by default
+    IsFishingBusy = false,
     FishingMode = "Instant",
     FishingConfig = {
-        CompleteDelay = 0.1,
-        CancelDelay = 0.1,
+        CompleteDelay = 0.85,
+        CancelDelay = 0.25,
         OneSecondFiveFish = false,
     },
     SelectedWeathers = {}, -- Max 3 slots (Storm, Wind, Fog, Shiny, Treasure Hunt)
@@ -472,8 +474,69 @@ local function TriggerRod(Rod)
     if CastRemote then InvokeRemote(CastRemote) end
 end
 
+local function HumanJitter(MinSec, MaxSec)
+    return MinSec + (math.random() * (MaxSec - MinSec))
+end
+
+local function SmoothMoveTo(TargetCFrame)
+    if not RootPart then return end
+    if not AutomationModule.SafeMode then
+        RootPart.CFrame = TargetCFrame
+        return
+    end
+    local Dist = (TargetCFrame.Position - RootPart.Position).Magnitude
+    if Dist < 8 then
+        RootPart.CFrame = TargetCFrame
+        return
+    end
+    local Duration = math.clamp(Dist / 75, 0.15, 2.5)
+    local Tween = TweenService:Create(
+        RootPart,
+        TweenInfo.new(Duration, Enum.EasingStyle.Linear),
+        { CFrame = TargetCFrame }
+    )
+    Tween:Play()
+    Tween.Completed:Wait()
+end
+
 function AutomationModule.UpdateFishing()
     if not AutomationModule.FishingActive then return end
+
+    if AutomationModule.SafeMode then
+        if AutomationModule.IsFishingBusy then return end
+        AutomationModule.IsFishingBusy = true
+        task.spawn(function()
+            local Ok = pcall(function()
+                local Rod = EnsureRodEquipped()
+                local ChargeRemote = GetNetRemote("RF/ChargeFishingRod")
+                local MinigameRemote = GetNetRemote("RF/RequestFishingMinigameStarted")
+                local CompleteRemote = GetNetRemote("RE/FishingCompleted")
+
+                if ChargeRemote and MinigameRemote and CompleteRemote then
+                    InvokeRemote(ChargeRemote, nil, nil, Workspace:GetServerTimeNow(), nil)
+                    task.wait(HumanJitter(0.18, 0.35))
+                    if not AutomationModule.FishingActive or not ScriptEnabled then return end
+                    InvokeRemote(MinigameRemote, 0, 0)
+
+                    local WaitSec = (AutomationModule.FishingMode == "Legit")
+                        and HumanJitter(1.6, 2.6)
+                        or HumanJitter(0.65, 1.15)
+                    task.wait(WaitSec)
+                    if not AutomationModule.FishingActive or not ScriptEnabled then return end
+                    InvokeRemote(CompleteRemote)
+                else
+                    if Rod then TriggerRod(Rod) end
+                    task.wait(HumanJitter(0.8, 1.4))
+                    local CatchRemote = FindRemote(RemoteHints.Catch)
+                    if CatchRemote then InvokeRemote(CatchRemote, true) end
+                end
+                task.wait(HumanJitter(0.25, 0.55))
+            end)
+            if not Ok then task.wait(0.5) end
+            AutomationModule.IsFishingBusy = false
+        end)
+        return
+    end
 
     local Delay = AutomationModule.FishingConfig.CompleteDelay or 0.1
     if AutomationModule.FishingMode == "Legit" then
@@ -541,7 +604,7 @@ function AutomationModule.UpdateTotems()
     for _, Item in ipairs(Workspace:GetDescendants()) do
         if Item:IsA("BasePart") and (Item.Name:find("Totem") or Item.Name:find("totem")) then
             if (Item.Position - RootPart.Position).Magnitude < 150 then
-                RootPart.CFrame = Item.CFrame + Vector3.new(0, 3, 0)
+                SmoothMoveTo(Item.CFrame + Vector3.new(0, 3, 0))
                 local Prompt = Item:FindFirstChildOfClass("ProximityPrompt")
                 if Prompt and type(fireproximityprompt) == "function" then
                     pcall(fireproximityprompt, Prompt)
@@ -563,7 +626,7 @@ function AutomationModule.RunQuest(Keyword)
         if string.find(string.lower(Obj.Name), LowerKey, 1, true) then
             local Part = Obj:IsA("BasePart") and Obj or Obj:FindFirstChildWhichIsA("BasePart")
             if Part then
-                RootPart.CFrame = Part.CFrame + Vector3.new(0, 3, 0)
+                SmoothMoveTo(Part.CFrame + Vector3.new(0, 3, 0))
             end
             local Prompt = Obj:FindFirstChildOfClass("ProximityPrompt") or (Part and Part:FindFirstChildOfClass("ProximityPrompt"))
             if Prompt and type(fireproximityprompt) == "function" then
@@ -905,7 +968,7 @@ end
 function IYModule.GotoPlayer(Query)
     local Target = FindPlayerByQuery(Query)
     if Target and Target.Character and Target.Character:FindFirstChild("HumanoidRootPart") and RootPart then
-        RootPart.CFrame = Target.Character.HumanoidRootPart.CFrame * CFrame.new(0, 2, 3)
+        SmoothMoveTo(Target.Character.HumanoidRootPart.CFrame * CFrame.new(0, 2, 3))
         return true, Target.DisplayName
     end
     return false
@@ -1001,7 +1064,7 @@ local function CreateSectionLabel(Parent, Text)
     return Label
 end
 
-local function CreateToggleButton(Parent, Label, Callback, Subtitle)
+local function CreateToggleButton(Parent, Label, Callback, Subtitle, DefaultState)
     local Card = Instance.new("Frame")
     Card.BackgroundColor3 = Theme.Card
     Card.BorderSizePixel = 0
@@ -1034,11 +1097,13 @@ local function CreateToggleButton(Parent, Label, Callback, Subtitle)
         SubLabel.Parent = Card
     end
 
+    local State = DefaultState == true
+
     -- Pill switch
     local Switch = Instance.new("TextButton")
     Switch.Text = ""
     Switch.AutoButtonColor = false
-    Switch.BackgroundColor3 = Theme.ToggleOff
+    Switch.BackgroundColor3 = State and Theme.Accent or Theme.ToggleOff
     Switch.BorderSizePixel = 0
     Switch.Size = UDim2.new(0, 40, 0, 20)
     Switch.Position = UDim2.new(1, -50, 0.5, -10)
@@ -1049,11 +1114,10 @@ local function CreateToggleButton(Parent, Label, Callback, Subtitle)
     Knob.BackgroundColor3 = Theme.TextPrimary
     Knob.BorderSizePixel = 0
     Knob.Size = UDim2.new(0, 14, 0, 14)
-    Knob.Position = UDim2.new(0, 3, 0.5, -7)
+    Knob.Position = State and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
     Knob.Parent = Switch
     AddCorner(Knob, 7)
 
-    local State = false
     Switch.MouseButton1Click:Connect(function()
         State = not State
         local TargetBg = State and Theme.Accent or Theme.ToggleOff
@@ -1313,6 +1377,12 @@ end
 
 local function CreateAutomationTabContent(Parent)
     local Tab = CreateTabFrame(Parent, "AutomationTab", false)
+    CreateSectionLabel(Tab, "Anti-Detect & Safety")
+
+    CreateToggleButton(Tab, "🛡️ Safe Mode (Anti-Detect)", function(State)
+        AutomationModule.SafeMode = State
+    end, "Humanized jitter & smooth tween move (ON)", true)
+
     CreateSectionLabel(Tab, "Fishing Modes")
 
     for _, Mode in ipairs({ "Instant", "Legit", "Blatant" }) do
@@ -1647,19 +1717,39 @@ local function MakeDraggable(DragHandle, TargetFrame)
     end)
 end
 
+local function GetStealthGuiParent()
+    if type(gethui) == "function" then
+        local Ok, Hui = pcall(gethui)
+        if Ok and Hui then return Hui end
+    end
+    local CoreOk, CoreGui = pcall(function() return game:GetService("CoreGui") end)
+    if CoreOk and CoreGui then
+        local TestOk = pcall(function() local _ = CoreGui.Name end)
+        if TestOk then return CoreGui end
+    end
+    return LocalPlayer:WaitForChild("PlayerGui", 5)
+end
+
 local function CreateUI()
-    local UserGui = LocalPlayer:WaitForChild("PlayerGui", 5)
-    if not UserGui then return nil end
+    local GuiParent = GetStealthGuiParent()
+    if not GuiParent then return nil end
 
     -- Remove previous instance if re-executed
-    local Existing = UserGui:FindFirstChild("FishItGui")
-    if Existing then Existing:Destroy() end
+    if _G.__FishItGuiRef and _G.__FishItGuiRef.Parent then
+        pcall(function() _G.__FishItGuiRef:Destroy() end)
+    end
+    local UserGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if UserGui then
+        local Old = UserGui:FindFirstChild("FishItGui")
+        if Old then Old:Destroy() end
+    end
 
     local ScreenGui = Instance.new("ScreenGui")
-    ScreenGui.Name = "FishItGui"
+    ScreenGui.Name = "RobloxSystemOverlay_" .. tostring(math.random(1000, 9999))
     ScreenGui.ResetOnSpawn = false
     ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    ScreenGui.Parent = UserGui
+    ScreenGui.Parent = GuiParent
+    _G.__FishItGuiRef = ScreenGui
 
     -- Responsive size for both Desktop & Mobile/Cloud Phone
     local Camera = Workspace.CurrentCamera
